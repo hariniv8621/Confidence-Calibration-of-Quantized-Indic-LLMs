@@ -22,7 +22,7 @@ in English, Tamil, Telugu, Kannada and Malayalam?
 | `03_Notebooks/New_FewShot_Notebooks/` | few-shot extension, built for a 4-hour Colab limit; reuses saved zero-shot results |
 | `04_Code/` | `calib_lib.py` (scoring and metrics), `mixed_precision.py` |
 | `05_Results/<Model>/` | main-study results (CSVs and plots) |
-| `05_Results/FewShot/<Model>/` | few-shot extension results (Qwen and Gemma done, Llama pending) |
+| `05_Results/FewShot/<Model>/` | few-shot extension results (all three models done) |
 | `05_Results/raw_output_zips/` | the original result zips |
 | `06_Complete_Project_Guide/` | full project guide (.docx) |
 | `Research_Paper/` | IEEE LaTeX paper (`main.tex`, figures, Overleaf zip) |
@@ -37,7 +37,7 @@ in English, Tamil, Telugu, Kannada and Malayalam?
 - 4-bit compression costs about 0.2-1.7 accuracy points; INT8 is nearly lossless.
 - ECE changes were not statistically significant in any of 45 model/precision/language cells; Brier changed significantly in 19 and NLL in 17.
 - Most of the accuracy cost falls on the Indic languages. Letter bias, tokens-per-word and temperature-scaling analyses are in the paper.
-- Few-shot extension (200 q/language Qwen, 150 Gemma; first N of the same sample, so comparison with the 500-question zero-shot is approximate): accuracy about +4-5 points (Qwen) and +2-4 (Gemma); quantization conclusions unchanged.
+- Few-shot extension (200 q/language Qwen and Llama, 150 Gemma; first N of the same sample, so comparison with the 500-question zero-shot is approximate): accuracy about +4-5 points (Qwen), +2-4 (Gemma), +1-3 (Llama); quantization conclusions unchanged.
 
 ## Notes
 - The paper has not been compiled locally; compile it in Overleaf. References marked `% VERIFY` were cited from memory and must be checked.
