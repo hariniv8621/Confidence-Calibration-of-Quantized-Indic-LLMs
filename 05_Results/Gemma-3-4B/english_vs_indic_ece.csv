@@ -1,0 +1,5 @@
+model,prec,English,Indic (mean),indic_minus_english
+Gemma-3-4B,fp16,0.095,0.054,-0.041
+Gemma-3-4B,int8,0.094,0.053,-0.041
+Gemma-3-4B,mp25,0.109,0.075,-0.034
+Gemma-3-4B,nf4,0.128,0.055,-0.073

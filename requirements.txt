@@ -1,0 +1,13 @@
+# Used by the Colab notebooks (they install these themselves); listed here for local runs
+torch
+transformers
+accelerate
+bitsandbytes
+huggingface_hub
+scikit-learn
+scipy
+statsmodels
+pandas
+numpy
+matplotlib
+pyarrow

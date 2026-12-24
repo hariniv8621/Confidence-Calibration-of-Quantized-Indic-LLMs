@@ -1,0 +1,30 @@
+# dataset (download it yourself, see 00_Inputs/README.md)
+00_Inputs/MILU.zip
+00_Inputs/milu/
+milu/
+
+# Python / notebook noise
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+outputs/
+outputs_fewshot*/
+calib_large*/
+*.npz
+
+# secrets (never commit tokens)
+.env
+*token*
+*.key
+
+# OS / Office temporary files
+Thumbs.db
+.DS_Store
+~$*
+*.tmp
+
+# LaTeX build files
+*.aux
+*.log
+*.out
+*.synctex.gz

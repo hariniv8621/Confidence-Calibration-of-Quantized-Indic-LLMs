@@ -1,0 +1,308 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithm}
+\usepackage[noend]{algpseudocode}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs,tabularx,array}
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+
+\makeatletter
+\newcommand{\linebreakand}{\end{@IEEEauthorhalign}\hfill\mbox{}\par\mbox{}\hfill\begin{@IEEEauthorhalign}}
+\makeatother
+
+\begin{document}
+
+\title{Confidence Calibration of Quantized Indic LLMs: Qwen, Gemma, Llama}
+
+\author{
+\IEEEauthorblockN{1\textsuperscript{st} Given Name Surname}
+\IEEEauthorblockA{\textit{dept. name of organization (of Aff.)} \\
+\textit{name of organization (of Aff.)} \\
+City, Country \\
+email address or ORCID}
+\and
+\IEEEauthorblockN{2\textsuperscript{nd} Given Name Surname}
+\IEEEauthorblockA{\textit{dept. name of organization (of Aff.)} \\
+\textit{name of organization (of Aff.)} \\
+City, Country \\
+email address or ORCID}
+\and
+\IEEEauthorblockN{3\textsuperscript{rd} Given Name Surname}
+\IEEEauthorblockA{\textit{dept. name of organization (of Aff.)} \\
+\textit{name of organization (of Aff.)} \\
+City, Country \\
+email address or ORCID}
+\linebreakand
+\IEEEauthorblockN{4\textsuperscript{th} Given Name Surname}
+\IEEEauthorblockA{\textit{dept. name of organization (of Aff.)} \\
+\textit{name of organization (of Aff.)} \\
+City, Country \\
+email address or ORCID}
+\and
+\IEEEauthorblockN{5\textsuperscript{th} Given Name Surname}
+\IEEEauthorblockA{\textit{dept. name of organization (of Aff.)} \\
+\textit{name of organization (of Aff.)} \\
+City, Country \\
+email address or ORCID}
+}
+
+\maketitle
+
+\begin{abstract}
+Compressing a language model to eight or four bits lets it run on a modest graphics card, but the compressed model is usually judged by accuracy alone. We ask whether its stated confidence still matches how often it is right, and whether the answer depends on the model family. Three base models of similar size, Qwen3-4B, Gemma-3-4B and Llama-3.2-3B, answer MILU multiple-choice questions in English, Tamil, Telugu, Kannada and Malayalam, with 500 questions per language and four option orders. Each model is run in 16-bit form, which serves as its own reference, and in INT8, NF4 and mixed-precision form. Calibration is measured with expected calibration error, Brier score and AUROC. Qwen was the most accurate (0.523), followed by Gemma (0.462) and Llama (0.376, near chance in the Indian languages). Compression moved calibration error by under two points, within noise, yet the Brier score worsened in 19 of 45 cells, mostly for Qwen. Four-bit Qwen beat the 16-bit versions of both other models. Temperature scaling repaired Qwen and Llama but only partly Gemma.
+\end{abstract}
+
+\begin{IEEEkeywords}
+confidence calibration, quantization, Indic languages, language models, expected calibration error, mixed precision, temperature scaling, MILU
+\end{IEEEkeywords}
+
+\section{Introduction}
+\label{sec:intro}
+Open language models with three or four billion parameters now fit on one consumer or free-tier graphics card, and much of that progress comes from quantization, which stores every weight with eight or four bits instead of sixteen. A new quantization method is usually judged by how little accuracy or perplexity it gives up \cite{dettmers8,qlora,dettmers4}. People who speak Indian languages have a lot to gain from models that run locally, since a local model needs no paid service and no steady connection, yet these are the languages where open models are weakest and where the cost of compression is least understood \cite{march,marie}. Accuracy is also only one side of usefulness. A person or a program must decide whether to accept an answer, double-check it, or pass it to someone else, and that decision depends on how sure the model says it is. A compressed model that keeps its accuracy but loses the meaning of its confidence is worth less than its accuracy suggests, and nobody would notice if only accuracy were reported.
+
+Calibration means that stated confidence agrees with the observed hit rate: of all answers given with confidence 0.7, about seven in ten should be right \cite{guo}. Large models can be fairly well calibrated on multiple-choice questions, and the match tends to improve with model size \cite{kadavath}; the many ways of estimating confidence are collected in a survey \cite{geng}. Work on what compression does to this picture is small and recent. One study found that four-bit quantization lowers the confidence that models place on the correct label in English tasks \cite{prosk}, another reports consistently worse calibration for quantized models \cite{zhong}, and studies of translation and generation show that low-resource languages and non-Latin scripts lose more than English \cite{march,marie}. We found no measurement of confidence calibration for quantized models in Indian languages, and no comparison showing whether the effect is shared by models from different developers. Indian scripts are cut into many more tokens per word than English, and each model cuts them differently, which is a concrete reason to expect differences.
+
+This paper fills that gap with a controlled comparison. We use three open base models of similar size from three developers, Qwen3-4B \cite{qwen3}, Gemma-3-4B \cite{gemma3} and Llama-3.2-3B \cite{llama3}, and test them on MILU \cite{milu}, a benchmark of exam-style multiple-choice questions, in English, Tamil, Telugu, Kannada and Malayalam. The 16-bit version of each model is the reference for its own INT8, NF4 and mixed-precision versions, so every change is measured on identical questions, and the three references are compared with each other as well. We ask whether compression changes the accuracy and the confidence of each model, whether the change is the same across the three families, whether it is linked to answer-letter preference or to tokens per word, and whether temperature scaling can repair it. Section~\ref{sec:related} reviews related work, Section~\ref{sec:method} describes the method, Section~\ref{sec:exp} gives the experimental setup, Section~\ref{sec:results} presents the results, and Section~\ref{sec:concl} concludes.
+
+\section{Related Work}
+\label{sec:related}
+Calibration research starts from Guo et al. \cite{guo}, who defined the expected calibration error and showed that dividing the output scores of a network by one number, fitted on held-out data, removes most of its miscalibration without touching accuracy; the method is cheap but needs labelled held-out data. Kadavath et al. \cite{kadavath} showed that the probabilities of lettered answer options are informative for language models and improve as models grow, although they tested full-precision models on English questions. Geng et al. \cite{geng} survey logit-based, consistency-based and verbalised confidence, which gives the vocabulary we use, but they do not treat compressed models. Taken together, these papers suggest that calibration has to be measured for each model and each setting, which is the approach of this paper.
+
+Quantization methods form a second body of work. LLM.int8() \cite{dettmers8} keeps a few outlier feature dimensions in higher precision and stores the rest in eight bits, which gives almost lossless inference at the cost of extra computation. GPTQ \cite{gptq} quantizes weights layer by layer to three or four bits with approximate second-order information; it is fast and loses little accuracy but relies on a small calibration set. QLoRA \cite{qlora} introduced the four-bit NormalFloat type (NF4), matched to normally distributed weights, mainly for fine-tuning. Dettmers and Zettlemoyer \cite{dettmers4} ran thousands of experiments and found four bits close to the best trade-off between memory and zero-shot accuracy, which is why we use NF4 as the main setting. All of these report accuracy or perplexity, and none reports calibration.
+
+A third group asks what quantization does to confidence and to different languages. Proskurina et al. \cite{prosk} quantized models to four bits with GPTQ and found that confidence in the true label falls, by different amounts for different models and mostly on examples where the full-precision model was already unsure; their tasks are in English. Zhong et al. \cite{zhong} report that quantized models are consistently worse calibrated than full-precision ones and propose a post-hoc repair, but Indian languages are not their focus. Marchisio et al. \cite{march} found that non-Latin scripts degrade more than Latin ones and that automatic metrics understate the harm seen by human judges, yet they study generation quality, not confidence. Marie and Fujita \cite{marie} found in machine translation that low-resource languages lose the most. In short, calibration work covers full-precision models, quantization work measures accuracy, and the few studies that join them are English-centred or concerned with quality. Nobody has shown how quantization changes the calibration of models answering Indic-language questions, or whether the change is the same for different model families, and we close this gap with three families, four precisions and five languages.
+
+\section{Proposed Methodology}
+\label{sec:method}
+\subsection{System overview}
+Our system is a scoring and analysis pipeline, drawn in Fig.~\ref{fig:flow} and summarised in Algorithm~\ref{alg:main}; no model is trained or fine-tuned. We draw a fixed sample of test questions from MILU with a fixed random seed, so every model sees exactly the same questions. Each question becomes a plain prompt that lists four options as A to D and ends with the word ``Answer'', and the prompt is built four times with the options rotated so that every option appears once in every position. The weights are loaded in 16-bit form or quantized as they are loaded. One forward pass returns the scores of the four letter tokens at the answer position; we turn them into probabilities, map them back to the original option order and average over the four rotations, as in Eq.~\eqref{eq:avgp}. The largest averaged probability is the confidence and its option is the prediction. Metrics are then computed for every model, precision and language, and temperature scaling and a paired bootstrap are applied on top. Raw probabilities are saved to disk, so any metric can be recomputed without running a model again.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.9\textwidth]{figures/f3_flow.png}
+\caption{System flow of the calibration study, from the benchmark to the metrics.}
+\label{fig:flow}
+\end{figure*}
+
+\begin{algorithm}[!t]
+\caption{Calibration comparison procedure.}
+\label{alg:main}
+\begin{algorithmic}[1]
+\State \textbf{Input:} models $M$, precisions $Q$, languages $L$, $n=500$ questions per language, $K=4$ option orders
+\State For every language, draw $n$ test questions with a fixed seed
+\State For every model and precision, load the weights, quantizing while loading (for mp25 keep the 25\% of blocks with the largest $S_j$ in 16-bit, Eq.~\eqref{eq:sens})
+\State For every question and order $k$, build the prompt, run one forward pass, take the four letter logits, apply softmax and map back to the original order
+\State Average over the $K$ orders to get $p_i(c)$ (Eq.~\eqref{eq:avgp}); confidence is the largest probability
+\State Compute accuracy, ECE (Eq.~\eqref{eq:ece}), Brier score (Eq.~\eqref{eq:brier}), NLL and AUROC
+\State Fit $T$ on one half of the questions, apply it to the other half and swap (Eq.~\eqref{eq:ts}, \eqref{eq:tstar}); recompute ECE
+\State Compute the change from each model's own 16-bit version (Eq.~\eqref{eq:delta}) with paired bootstrap intervals
+\State \textbf{Output:} tables and comparison figures
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Models and compression}
+\label{sec:quant}
+The experiments use three open base models of similar size from three developers: Qwen3-4B-Base \cite{qwen3}, Gemma-3-4B-pt \cite{gemma3} and Llama-3.2-3B \cite{llama3}. All three fit in 16-bit form on one card with about 15 GB, which matters because the 16-bit model is the reference for every comparison. All three are base models, so no chat template or alignment training can shift the probabilities of the answer letters. They come from different developers, with different training data and tokenizers, so a result shared by all three is more likely to be general, and their tokenizers cut Indian words into very different numbers of pieces, which allows a direct test of tokenization cost. Gemma is always run in bfloat16 because it is known to overflow in float16. The compressed versions are made from the same weights without any training. INT8 follows LLM.int8() \cite{dettmers8} and NF4 follows QLoRA \cite{qlora}. The third setting, which we call mp25, is our own simple variant that keeps the 25 percent of transformer blocks most sensitive to four-bit rounding in 16-bit form and stores the rest in NF4. In the simplest symmetric form, the scale $s$ of a group of weights and the stored integer $w_q$ of a weight $w$ are given by Eq.~\eqref{eq:quant}, with $b$ bits; NF4 replaces the evenly spaced levels with sixteen levels placed at the quantiles of a normal distribution and uses one scale per block of 64 weights. The sensitivity of block $j$ in Eq.~\eqref{eq:sens} is the Kullback-Leibler divergence between the next-token distribution of the 16-bit model and that of the same model with only block $j$ replaced by a simulated four-bit copy, evaluated on eight short questions per language.
+\begin{equation}
+\label{eq:quant}
+s=\frac{\max |w|}{2^{\,b-1}-1},\qquad w_q=\operatorname{round}\!\left(\frac{w}{s}\right)
+\end{equation}
+\begin{equation}
+\label{eq:sens}
+S_j=D_{\mathrm{KL}}\!\left(P_{\mathrm{full}}\,\middle\|\,P_{j,\mathrm{int4}}\right)
+\end{equation}
+
+\subsection{Confidence and metrics}
+\label{sec:metrics}
+For question $i$ shown in order $k$, the model returns four logits, one per letter, collected in the vector $\mathbf{z}_{i,k}$. A softmax over the four letters, mapped back to the original option order, gives the probability of each option for that order, and the final probability of option $c$ is the mean over the $K=4$ rotations, as in Eq.~\eqref{eq:avgp}. Averaging removes most of a model's habit of preferring one letter, so the number reflects the content of the answer and not its position. The answer is right when the predicted option equals the gold one, and accuracy is the share of right answers. The expected calibration error (ECE) sorts the questions by confidence into $B$ bins of equal size and adds up, weighted by bin size, the gap between average accuracy and average confidence, as in Eq.~\eqref{eq:ece} \cite{guo}; we use $B=10$ equal-mass bins because they are steadier than equal-width bins at a few hundred questions. The Brier score in Eq.~\eqref{eq:brier} is the mean squared distance between the probability vector and the one-hot gold answer, and spreading probability evenly over four options scores 0.75. The negative log-likelihood (NLL) of the gold answer and the AUROC of confidence as a score for separating right from wrong answers complete the set. ECE says whether confidence is right on average, whereas AUROC says whether it ranks answers correctly.
+\begin{equation}
+\label{eq:avgp}
+p_i(c)=\frac{1}{K}\sum_{k=1}^{K}\operatorname{softmax}\!\left(\mathbf{z}_{i,k}\right)_c
+\end{equation}
+\begin{equation}
+\label{eq:ece}
+\mathrm{ECE}=\sum_{b=1}^{B}\frac{n_b}{N}\,\bigl|\,\mathrm{acc}(b)-\mathrm{conf}(b)\,\bigr|
+\end{equation}
+\begin{equation}
+\label{eq:brier}
+\mathrm{Brier}=\frac{1}{N}\sum_{i=1}^{N}\sum_{c=1}^{4}\bigl(p_i(c)-\mathbf{1}[c=y_i]\bigr)^{2}
+\end{equation}
+
+\subsection{Comparison and temperature scaling}
+\label{sec:ts}
+The comparison with the reference is defined for any metric $m$ by Eq.~\eqref{eq:delta}: the value of model $M$ at precision $q$ minus the value of the same model at 16 bits. A positive change in accuracy or AUROC is an improvement, while a positive change in ECE or Brier score is a deterioration. Uncertainty is estimated with a paired bootstrap over questions, with 2{,}000 resamples, so that two configurations are always compared on the same questions. With 500 questions per language, the interval of an accuracy change is roughly three points on each side and that of an ECE change roughly four points. Temperature scaling divides the log-probabilities by one positive number $T$ and renormalises, as in Eq.~\eqref{eq:ts}; a value below one sharpens the distribution and a value above one flattens it. We fit $T$ by minimising the NLL, as in Eq.~\eqref{eq:tstar}, searching from 0.05 to 20, and to avoid scoring a question with a temperature fitted on it, the questions of each language are split at random into two halves, fitted and scored in turn. Finally, the tokens per word (TPW) of each language is the number of tokens divided by the number of whitespace-separated words, computed with each model's own tokenizer, and we check whether ECE worsens more where TPW is high.
+\begin{equation}
+\label{eq:delta}
+\Delta m_{M,q}=m_{M,q}-m_{M,\text{16-bit}}
+\end{equation}
+\begin{equation}
+\label{eq:ts}
+p_i^{(T)}(c)=\operatorname{softmax}\!\left(\frac{\log p_i(c)}{T}\right)
+\end{equation}
+\begin{equation}
+\label{eq:tstar}
+T^{\ast}=\arg\min_{T>0}\;-\sum_{i}\log p_i^{(T)}(y_i)
+\end{equation}
+
+\section{Experimental Analysis}
+\label{sec:exp}
+\subsection{Dataset, split and setup}
+\label{sec:data}
+The benchmark is the test split of MILU \cite{milu}; the file we used holds 79,608 questions in 11 languages. We worked with five: English as a high-resource reference, and the four South Indian languages Tamil, Telugu, Kannada and Malayalam, which belong to one family but differ in script and in tokens per word. From each language we drew 500 questions with a fixed seed, giving 2{,}500 questions per configuration. With four option orders that is 10{,}000 scored prompts per configuration, and the twelve configurations (three models, four precisions) needed 120{,}000 prompts. Nothing is trained in this study, so there is no training or validation set in the usual sense; the data is divided only to make the comparison fair and the uncertainty measurable. Only the test split is used, the same sampled questions go to every model and precision, each question is shown in four rotated orders, and temperature scaling uses two halves fitted and scored in turn. MILU marks which questions were translated from English; the translated share is 0\% in English, 21\% in Tamil, 20\% in Telugu, 27\% in Kannada and 75\% in Malayalam, so we also recompute the main metrics on the 1{,}282 natively written Indian-language questions. The sample size was set by the time available on free GPUs, not by a power calculation. Table~\ref{tab:setup} summarises the setup.
+
+\begin{table}[!t]
+\centering
+\footnotesize
+\renewcommand{\arraystretch}{1.1}
+\caption{Dataset size and experimental setup.}
+\label{tab:setup}
+\begin{tabularx}{\columnwidth}{>{\raggedright\arraybackslash}p{0.33\columnwidth}>{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Item} & \textbf{Value} \\
+\midrule
+Benchmark & MILU test split, 79,608 questions \\
+Languages used & English, Tamil, Telugu, Kannada, Malayalam \\
+Questions & 500 per language, 2,500 per configuration \\
+Option orders & 4 rotations, 10,000 prompts per configuration \\
+Configurations & 3 models $\times$ 4 precisions = 12 \\
+Hardware & One cloud GPU of about 15 GB \\
+ECE bins; bootstrap & 10 equal-mass bins; 2,000 paired resamples \\
+Prompt limit; batch & 1,536 tokens cut from the left; 8 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Gates, parameters and tools}
+\label{sec:gates}
+The pipeline contains gates, which are rules that decide whether a run or a result may count, and parameters fixed before the experiment so that they could not be tuned toward a conclusion. The memory gate refuses to load a model unless 1.2 times its weight size fits in the GPU. The finite-probability gate stops a run if any probability is not a number, because a 16-bit overflow would otherwise spoil the metrics silently. The chance gate removes cells whose 16-bit accuracy is below 0.30, since four options give a chance level of 0.25 and the calibration of a model that is guessing says little; no cell was removed, although Llama came close with 0.318 in Telugu. The tools are all free: Python notebooks on the free tiers of Google Colab or Kaggle, PyTorch with the Hugging Face Transformers library, bitsandbytes for the INT8 and NF4 formats, NumPy, SciPy and pandas for the statistics, and Matplotlib for the figures. The scoring code and the metrics live in two small Python files that every notebook imports, and probabilities are cached after each model so that a disconnected session can resume without repeating finished work. All twelve runs finished, and the memory of the loaded model fell from 7.5, 8.0 and 6.0 GB at 16 bits to 2.4, 3.0 and 2.0 GB in NF4 for Qwen, Gemma and Llama.
+
+\section{Results and Discussion}
+\label{sec:results}
+\subsection{The three base models compared}
+\label{sec:bases}
+Table~\ref{tab:results} gives the metrics of every configuration averaged over the five languages, and Fig.~\ref{fig:models} shows the three 16-bit references language by language. Accuracy and AUROC rank the models the same way: Qwen first, Gemma second, Llama third. At 16 bits the accuracy is 0.523, 0.462 and 0.376, and the AUROC 0.746, 0.707 and 0.609. Qwen leads in English (0.680 against 0.600 and 0.556) and in the four Indian languages, and the gap between English and the mean of the Indian languages is 19.6 points for Qwen, 17.2 for Gemma and 22.4 for Llama. In the Indian languages Llama scores only between 0.318 and 0.342, barely above chance, and its AUROC there is close to the 0.5 of a coin toss. The three ECE values, 0.050, 0.062 and 0.054, are all low and do not follow the ranking, because Llama's mean confidence of 0.386 matches its accuracy of 0.376 even though that confidence barely separates right answers from wrong ones. ECE should therefore never be read alone: a weak model that knows it is weak can look as well calibrated as a strong one. Qwen's mean confidence of 0.521 matches its accuracy of 0.523, while Gemma's confidence of 0.428 sits below its accuracy of 0.462, which makes it under-confident.
+
+\begin{table}[!t]
+\centering
+\scriptsize
+\renewcommand{\arraystretch}{1.08}
+\setlength{\tabcolsep}{3pt}
+\caption{Mean metrics over five languages. The 16-bit row of each model is its reference.}
+\label{tab:results}
+\begin{tabular}{llrrrrr}
+\toprule
+\textbf{Model} & \textbf{Prec.} & \textbf{GB} & \textbf{Acc.} & \textbf{ECE} & \textbf{Brier} & \textbf{AUROC} \\
+\midrule
+Qwen3-4B & 16-bit & 7.5 & 0.523 & 0.050 & 0.566 & 0.746 \\
+ & INT8 & 4.1 & 0.516 & 0.047 & 0.575 & 0.745 \\
+ & NF4 & 2.4 & 0.506 & 0.063 & 0.588 & 0.735 \\
+ & mp25 & 3.7 & 0.506 & 0.062 & 0.580 & 0.747 \\
+Gemma-3-4B & 16-bit & 8.0 & 0.462 & 0.062 & 0.629 & 0.707 \\
+ & INT8 & 4.6 & 0.460 & 0.062 & 0.631 & 0.712 \\
+ & NF4 & 3.0 & 0.452 & 0.070 & 0.638 & 0.703 \\
+ & mp25 & 4.0 & 0.454 & 0.082 & 0.636 & 0.698 \\
+Llama-3.2-3B & 16-bit & 6.0 & 0.376 & 0.054 & 0.697 & 0.609 \\
+ & INT8 & 3.4 & 0.371 & 0.047 & 0.698 & 0.602 \\
+ & NF4 & 2.0 & 0.362 & 0.051 & 0.705 & 0.596 \\
+ & mp25 & 3.0 & 0.372 & 0.055 & 0.701 & 0.595 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.9\textwidth]{figures/f3_models.png}
+\caption{Accuracy, ECE and AUROC of the three 16-bit reference models, per language. The dashed line in the accuracy panel is the chance level of 0.25.}
+\label{fig:models}
+\end{figure*}
+
+\subsection{Effect of compression on each model}
+\label{sec:effect}
+Table~\ref{tab:delta} gives the change of every compressed version from the 16-bit reference of the same model, using Eq.~\eqref{eq:delta}. Compression cost little accuracy: INT8 lowered it by 0.7, 0.2 and 0.5 points for Qwen, Gemma and Llama, NF4 by 1.7, 1.0 and 1.4 points, and mp25 by 1.7, 0.8 and 0.4 points. The ECE change was small and of mixed sign, between $-0.7$ and $+1.9$ points, and in none of the 45 cells (three models, three compressed versions, five languages) did the paired interval of the ECE change exclude zero. The accuracy change was real in two cells, both Qwen with mp25 in Tamil and Kannada, and the AUROC change in one, Qwen with NF4 in Tamil. Other measures are less forgiving: the Brier score rose with an interval excluding zero in 19 of the 45 cells and the NLL in 17, and these cluster in Qwen, where 13 of 15 cells show a worse Brier score. Qwen, the most accurate model, is thus the one most affected, and Llama is the least affected on calibration. Mixed precision did not help as we had hoped: for Qwen and Gemma its ECE change, $+1.3$ and $+1.9$ points, was as large as that of NF4, although it keeps a quarter of the blocks in 16 bits and needs about 1~GB more memory.
+
+\begin{table}[!t]
+\centering
+\scriptsize
+\renewcommand{\arraystretch}{1.08}
+\caption{Change from each model's own 16-bit reference, in points (Eq.~\eqref{eq:delta}). For ECE and Brier, a negative value is better.}
+\label{tab:delta}
+\begin{tabular}{llrrrr}
+\toprule
+\textbf{Model} & \textbf{Prec.} & \textbf{Acc.} & \textbf{ECE} & \textbf{AUROC} & \textbf{Brier} \\
+\midrule
+Qwen3-4B & INT8 & $-0.7$ & $-0.3$ & $-0.2$ & $+0.9$ \\
+ & NF4 & $-1.7$ & $+1.3$ & $-1.1$ & $+2.1$ \\
+ & mp25 & $-1.7$ & $+1.3$ & $0.0$ & $+1.3$ \\
+Gemma-3-4B & INT8 & $-0.2$ & $-0.1$ & $+0.4$ & $+0.2$ \\
+ & NF4 & $-1.0$ & $+0.8$ & $-0.4$ & $+0.8$ \\
+ & mp25 & $-0.8$ & $+1.9$ & $-0.9$ & $+0.7$ \\
+Llama-3.2-3B & INT8 & $-0.5$ & $-0.7$ & $-0.6$ & $+0.2$ \\
+ & NF4 & $-1.4$ & $-0.3$ & $-1.3$ & $+0.8$ \\
+ & mp25 & $-0.4$ & $+0.1$ & $-1.3$ & $+0.4$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Memory and model choice}
+\label{sec:memory}
+Fig.~\ref{fig:frontier} plots accuracy and ECE against the memory used by the loaded model. The three models lie on three nearly flat lines. Within a model, moving from 16 bits to NF4 saves about two thirds of the memory (68\% for Qwen, 63\% for Gemma and 66\% for Llama) and costs only 1.0 to 1.7 points of accuracy, whereas the vertical distance between models is much larger. The clearest example is that the four-bit Qwen, which needs only 2.4 GB, reaches an accuracy of 0.506, which is 4.4 points above the 16-bit Gemma at 8.0 GB and 13.0 points above the 16-bit Llama at 6.0 GB. For any memory budget the sensible strategy is therefore to pick the best model first and then compress it as far as the budget demands. The ECE panel is less regular, and the mp25 points do not lie on a smooth path between NF4 and 16 bits, which agrees with the finding of Section~\ref{sec:effect} that protecting the most sensitive blocks did not restore calibration. In practice INT8 is the safe choice when memory allows, since it never raised ECE for any of the three models, and NF4 is the choice when memory is tight.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.9\textwidth]{figures/f3_frontier.png}
+\caption{Accuracy and ECE against memory for the three models; each point is one precision, averaged over five languages.}
+\label{fig:frontier}
+\end{figure*}
+
+\subsection{Letter bias, temperature scaling and tokenization}
+\label{sec:bias}
+Fig.~\ref{fig:bias} (left) shows how far the most-chosen answer letter departs from an even 25\% when the questions are shown only in their original order. The models already have a preference at 16 bits: Qwen and Llama lean to B with gaps of 8.2 and 11.0 points, and Gemma leans strongly to C, which it picks about 45\% of the time, a gap of 20.3 points. NF4 raised the gap for Qwen to 15.4 points and for Llama to 21.4 points, with Llama choosing B in 46\% of its answers, whereas for Gemma it fell to 15.2 points, so compression changes the pattern of letter preferences in a direction that depends on the model. Averaging over four orders hides this, but it shows when one order is used: the single-order ECE at NF4 is 0.090 for Qwen against 0.069 at 16 bits, 0.101 for Gemma against 0.090, and 0.082 for Llama against 0.064. Temperature scaling (Fig.~\ref{fig:bias}, right) fits temperatures of 0.96 for Qwen, 0.83 for Gemma and 1.27 for Llama at 16 bits, which fits the picture of a calibrated, an under-confident and an over-confident model. After scaling, Qwen's NF4 and mp25 versions fall from 0.063 and 0.062 to 0.056 and 0.058, within 0.6 and 0.8 points of the scaled reference, and Llama's gap is within 0.5 points, whereas Gemma's NF4 and mp25 remain 1.7 and 1.3 points above its scaled reference.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.9\textwidth]{figures/f3_bias_ts.png}
+\caption{Left: largest gap between the share of an answer letter and 25\%, original option order. Right: ECE before and after temperature scaling.}
+\label{fig:bias}
+\end{figure*}
+
+The tokenizers differ greatly in the number of pieces needed for an Indian word. English costs about 1.3 tokens per word for all three models, but in the four Indian languages the mean is 2.8 for Gemma, 10.5 for Qwen and 12.7 for Llama. If heavy splitting made compression more harmful, Llama and Qwen should lose more calibration than Gemma, but Gemma, with by far the lowest TPW, had the largest ECE rise under mp25, $+1.9$ points, while Llama changed least. The regression of the ECE change on TPW has slopes whose 95\% intervals include zero for every model and precision, and with five points per model it could not settle the question anyway. When the metrics are recomputed on the 1{,}282 native questions, the ranking is unchanged: 16-bit accuracy is 0.483, 0.406 and 0.316 for Qwen, Gemma and Llama, and NF4 costs 1.6, 1.2 and 0.5 points, similar to the full set, so the conclusions are not an artefact of translation.
+
+\subsection{Limitations}
+A sample of 500 questions per language gives intervals of about three points for accuracy and four for ECE, so small changes cannot be resolved, and single-language results, especially for Malayalam with only 124 native questions, are noisy. Only three models of about four billion parameters and one multiple-choice benchmark were studied, and Llama is close to chance in the Indian languages, so its calibration there carries less information. The mixed-precision rule is a simple proxy, since it ranks blocks with a simulated four-bit copy and not with real NF4 error, and the models may have seen MILU questions during training, which would affect all versions of a model alike but could raise absolute accuracy.
+
+\section{Conclusion}
+\label{sec:concl}
+We compared the confidence calibration of three base models of similar size, Qwen3-4B, Gemma-3-4B and Llama-3.2-3B, on English and four South Indian languages, taking the 16-bit version of each model as its own reference. Qwen was the most accurate at 0.523, then Gemma at 0.462 and Llama at 0.376, which is close to chance in the Indian languages. INT8, NF4 and mixed precision each lowered accuracy and changed ECE by less than two points, and in none of 45 cells could the ECE change be told apart from noise. Compression was not free, though: the Brier score worsened in 19 cells, mostly for Qwen, AUROC fell slightly, and NF4 changed the answer-letter preference of every model, a shift that averaging over four option orders hides. The choice of model mattered far more than the choice of precision, since the four-bit Qwen at 2.4 GB beat the 16-bit Gemma and Llama. Temperature scaling repaired Qwen and Llama but left Gemma's four-bit versions 1.3 to 1.7 points above its scaled reference, and no link with tokens per word could be shown. The results held on natively written questions. Future work should use thousands of questions per language, all eleven MILU languages, more model families and sizes, and other methods such as GPTQ and AWQ, and should explain why Gemma is under-confident and Llama over-confident.
+
+\begin{thebibliography}{00}
+% VERIFY this reference against the original source (cited from background knowledge)
+\bibitem{dettmers8} T. Dettmers, M. Lewis, Y. Belkada and L. Zettlemoyer, ``LLM.int8(): 8-bit matrix multiplication for transformers at scale,'' in Proc. NeurIPS, 2022.
+% VERIFY this reference against the original source (cited from background knowledge)
+\bibitem{qlora} T. Dettmers, A. Pagnoni, A. Holtzman and L. Zettlemoyer, ``QLoRA: Efficient finetuning of quantized LLMs,'' in Proc. NeurIPS, 2023.
+\bibitem{dettmers4} T. Dettmers and L. Zettlemoyer, ``The case for 4-bit precision: k-bit inference scaling laws,'' in Proc. ICML, 2023, arXiv:2212.09720.
+\bibitem{march} K. Marchisio \textit{et al.}, ``How does quantization affect multilingual LLMs?'' in Findings of EMNLP, 2024, arXiv:2407.03211.
+\bibitem{marie} B. Marie and A. Fujita, ``The uneven impact of post-training quantization in machine translation,'' arXiv:2508.20893, 2025.
+% VERIFY this reference against the original source (cited from background knowledge)
+\bibitem{guo} C. Guo, G. Pleiss, Y. Sun and K. Q. Weinberger, ``On calibration of modern neural networks,'' in Proc. ICML (PMLR 70), 2017, pp. 1321-1330.
+\bibitem{kadavath} S. Kadavath \textit{et al.}, ``Language models (mostly) know what they know,'' arXiv:2207.05221, 2022.
+\bibitem{geng} J. Geng, F. Cai, Y. Wang, H. Koeppl, P. Nakov and I. Gurevych, ``A survey of confidence estimation and calibration in large language models,'' in Proc. NAACL, 2024, pp. 6577-6595.
+\bibitem{prosk} I. Proskurina, L. Brun, G. Metzler and J. Velcin, ``When quantization affects confidence of large language models?'' in Findings of NAACL, 2024, pp. 1918-1928, arXiv:2405.00632.
+% VERIFY this reference against the original source (cited from background knowledge)
+\bibitem{zhong} Zhong \textit{et al.}, ``Quantized can still be calibrated: A unified framework to calibration in quantized large language models,'' in Proc. ACL, 2025. (Author list incomplete.)
+% VERIFY this reference against the original source (cited from background knowledge)
+\bibitem{qwen3} Qwen Team, ``Qwen3 technical report,'' arXiv:2505.09388, 2025.
+% VERIFY this reference against the original source (cited from background knowledge)
+\bibitem{gemma3} Gemma Team, ``Gemma 3 technical report,'' arXiv:2503.19786, 2025.
+% VERIFY this reference against the original source (cited from background knowledge)
+\bibitem{llama3} A. Grattafiori \textit{et al.}, ``The Llama 3 herd of models,'' arXiv:2407.21783, 2024.
+% VERIFY this reference against the original source (cited from background knowledge)
+\bibitem{milu} S. Verma \textit{et al.}, ``MILU: A multi-task Indic language understanding benchmark,'' arXiv:2411.02538, 2024.
+% VERIFY this reference against the original source (cited from background knowledge)
+\bibitem{gptq} E. Frantar, S. Ashkboos, T. Hoefler and D. Alistarh, ``GPTQ: Accurate post-training quantization for generative pre-trained transformers,'' in Proc. ICLR, 2023.
+\end{thebibliography}
+
+\end{document}

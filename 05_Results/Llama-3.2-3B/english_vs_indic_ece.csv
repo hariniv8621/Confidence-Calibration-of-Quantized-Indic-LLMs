@@ -1,0 +1,5 @@
+model,prec,English,Indic (mean),indic_minus_english
+Llama-3.2-3B,fp16,0.034,0.059,0.025
+Llama-3.2-3B,int8,0.036,0.05,0.014
+Llama-3.2-3B,mp25,0.052,0.056,0.004
+Llama-3.2-3B,nf4,0.049,0.052,0.003

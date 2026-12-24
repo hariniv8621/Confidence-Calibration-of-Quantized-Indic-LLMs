@@ -1,0 +1,5 @@
+model,prec,status
+Llama-3.2-3B,fp16,ok
+Llama-3.2-3B,int8,ok
+Llama-3.2-3B,nf4,ok
+Llama-3.2-3B,mp25,ok

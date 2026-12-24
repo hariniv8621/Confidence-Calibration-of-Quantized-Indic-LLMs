@@ -1,0 +1,5 @@
+model,prec,status
+Qwen3-4B,fp16,ok
+Qwen3-4B,int8,ok
+Qwen3-4B,nf4,ok
+Qwen3-4B,mp25,ok

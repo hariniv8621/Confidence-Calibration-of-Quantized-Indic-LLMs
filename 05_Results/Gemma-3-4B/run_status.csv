@@ -1,0 +1,5 @@
+model,prec,status
+Gemma-3-4B,fp16,ok
+Gemma-3-4B,int8,ok
+Gemma-3-4B,nf4,ok
+Gemma-3-4B,mp25,ok
