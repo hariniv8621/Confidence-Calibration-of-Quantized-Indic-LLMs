@@ -1,7 +1,5 @@
 # Confidence Calibration of Quantized Indic LLMs (Qwen3-4B, Gemma-3-4B, Llama-3.2-3B)
 
-M.Tech Sem I, Research Methodology & IPR, Dayananda Sagar University. Guide: Dr. Aditya Pai H.
-
 **Question:** does compressing a language model (quantization) change how well its confidence matches how often it is right,
 in English, Tamil, Telugu, Kannada and Malayalam?
 
